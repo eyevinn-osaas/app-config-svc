@@ -234,6 +234,30 @@ const apiConfig: FastifyPluginCallback<ApiConfigOptions> = (
 
   fastify.register(fastifyAcceptsSerializer);
 
+  // GET /ready — readiness probe. Pings the existing Redis client only; it
+  // never scans keys and needs no x-config-api-key.
+  fastify.get<{ Reply: SuccessResponse | ErrorResponse }>(
+    '/ready',
+    {
+      schema: {
+        description: 'Readiness probe: 200 when the Redis connection answers',
+        response: {
+          200: SuccessResponse,
+          503: ErrorResponse
+        }
+      }
+    },
+    async (_request, reply) => {
+      try {
+        await redis.ping();
+        return reply.code(200).send({ message: 'ready' });
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return reply.code(503).send({ reason: 'Redis not ready: ' + msg });
+      }
+    }
+  );
+
   // POST /config — create a parameter (optionally secret)
   fastify.post<{ Body: ConfigInput; Reply: ConfigObject | ErrorResponse }>(
     '/config',

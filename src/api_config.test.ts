@@ -18,6 +18,7 @@ const mockRedis = {
   set: jest.fn().mockResolvedValue('OK'),
   get: jest.fn().mockResolvedValue('value'),
   del: jest.fn().mockResolvedValue(1),
+  ping: jest.fn().mockResolvedValue('PONG'),
   scan: jest.fn().mockResolvedValue(['0', []]),
   keys: jest.fn().mockResolvedValue([]),
   pipeline: jest.fn().mockReturnValue(mockPipeline)
@@ -892,5 +893,48 @@ describe('api_config with invalid encryption key (RangeError protection)', () =>
     const body = JSON.parse(response.body);
     expect(body.reason).toMatch(/encryption key is invalid/);
     expect(body.reason).toMatch(/setup-parameter-store/);
+  });
+});
+
+describe('GET /api/v1/ready', () => {
+  const server = makeServer();
+
+  beforeEach(() => {
+    mockRedis.scan.mockClear();
+    mockRedis.ping.mockClear();
+    mockRedis.ping.mockResolvedValue('PONG');
+  });
+
+  it('returns 200 without x-config-api-key when CONFIG_API_KEY is configured', async () => {
+    const response = await server.inject({
+      method: 'GET',
+      url: '/api/v1/ready'
+    });
+    expect(response.statusCode).toBe(200);
+    expect(mockRedis.ping).toHaveBeenCalledTimes(1);
+    expect(mockRedis.scan).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 with a reason when ping rejects', async () => {
+    mockRedis.ping.mockRejectedValueOnce(new Error('Connection is closed.'));
+    const response = await server.inject({
+      method: 'GET',
+      url: '/api/v1/ready'
+    });
+    expect(response.statusCode).toBe(503);
+    expect(JSON.parse(response.body).reason).toMatch(/Connection is closed/);
+    expect(mockRedis.scan).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 when ping throws synchronously', async () => {
+    mockRedis.ping.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    const response = await server.inject({
+      method: 'GET',
+      url: '/api/v1/ready'
+    });
+    expect(response.statusCode).toBe(503);
+    expect(JSON.parse(response.body).reason).toMatch(/boom/);
   });
 });
